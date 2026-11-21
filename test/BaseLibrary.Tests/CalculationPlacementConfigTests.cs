@@ -56,11 +56,15 @@ public class CalculationPlacementConfigTests
         "\\b(?:class|struct|record(?:\\s+struct)?|interface)\\s+(?<nome>\\w+)", RegexOptions.CultureInvariant);
 
     /// <summary>
-    /// Conversao de grau a mao: <c>PI / 180</c> e <c>180 / PI</c>, aceitando <c>180.0</c> e <c>Math.PI</c>, que sao a
-    /// mesma conta escrita de outro jeito.
+    /// Conversao de grau a mao: <c>PI / 180</c> e <c>180 / PI</c>, aceitando <c>180.0</c>, o sufixo de tipo
+    /// (<c>180d</c>, <c>180.0f</c>) e <c>Math.PI</c>, que sao a mesma conta escrita de outro jeito; e <c>/ 180 * PI</c>,
+    /// a ordem invertida (A224).
     /// </summary>
     private static readonly Regex ConversaoDeGrau = new(
-        "PI\\s*/\\s*180(?:\\.0*)?\\b|\\b180(?:\\.0*)?\\s*/\\s*(?:System\\.)?(?:Math\\.)?PI\\b", RegexOptions.CultureInvariant);
+        "PI\\s*/\\s*180(?:\\.0*)?[dDfFmM]?\\b" +
+        "|\\b180(?:\\.0*)?[dDfFmM]?\\s*/\\s*(?:System\\.)?(?:MathF?\\.)?PI\\b" +
+        "|/\\s*180(?:\\.0*)?[dDfFmM]?\\s*\\*\\s*(?:System\\.)?(?:MathF?\\.)?PI\\b",
+        RegexOptions.CultureInvariant);
 
     /// <summary>
     /// As duas linhas que DEFINEM a conversao, no <c>MathMethods</c>: sao a casa, nao copia.
@@ -170,6 +174,22 @@ public class CalculationPlacementConfigTests
             "double nada = PI / 18;",
         };
         ConversoesDeGrau(new[] { ("Outro.cs", texto) }).Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void DegreeConversionCounter_ShouldCountTheTypeSuffixAndTheInvertedOrder()
+    {
+        // A224: as grafias com sufixo de tipo e a divisao antes da multiplicacao sao a mesma conversao.
+        string[] texto =
+        {
+            "double r = d * Math.PI / 180d;",
+            "double g = r * 180d / Math.PI;",
+            "double h = r * 180.0f / MathF.PI;",
+            "double s = d / 180.0 * Math.PI;",
+            "double t = d / 180 * PI;",
+            "double nada = d / 1800 * PI;",
+        };
+        ConversoesDeGrau(new[] { ("Outro.cs", texto) }).Should().HaveCount(5);
     }
 
     // ---- (c) ----

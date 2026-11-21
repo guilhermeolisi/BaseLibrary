@@ -265,9 +265,7 @@ public class MathServices : IMathServices
     /// <returns></returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public double Interpolation(in double x1, in double y1, in double x2, in double y2, in double x)
-    {
-        return y1 + (y2 - y1) * (x - x1) / (x2 - x1);
-    }
+        => NumericMethods.Interpolation(x1, y1, x2, y2, x); // a casa (calculo-compartilhado.md, secao 1); mesma expressao e ordem (A223)
     /// <summary>
     /// Calculate the hypotenuse of a right triangle
     /// </summary>
