@@ -70,7 +70,7 @@ OF SUCH DAMAGE.
 
     public static Encoding? DetectTextFileEncoding(string InputFilename)
     {
-        using (FileStream textfileStream = File.OpenRead(InputFilename))
+        using (FileStream textfileStream = SharedReadStream.Open(InputFilename))
         {
             return DetectTextFileEncoding(textfileStream, _defaultHeuristicSampleSize);
         }

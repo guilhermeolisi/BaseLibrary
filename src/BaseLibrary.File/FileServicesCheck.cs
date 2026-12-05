@@ -13,7 +13,8 @@ public class FileServicesCheck : IFileServicesCheck
     {
         try
         {
-            using (var zipFile = ZipFile.OpenRead(path))
+            using (var stream = SharedReadStream.Open(path))
+            using (var zipFile = new ZipArchive(stream, ZipArchiveMode.Read))
             {
                 var entries = zipFile.Entries;
                 return true;
@@ -34,7 +35,7 @@ public class FileServicesCheck : IFileServicesCheck
 
         int nulCount = 0;
 
-        using (var streamReader = new StreamReader(filePath))
+        using (var streamReader = new StreamReader(SharedReadStream.Open(filePath)))
         {
             for (var i = 0; i < charsToCheck; i++)
             {
@@ -138,7 +139,7 @@ public class FileServicesCheck : IFileServicesCheck
     {
         try
         {
-            using (var fileStream = File.OpenRead(path))
+            using (var fileStream = SharedReadStream.Open(path))
             {
                 var isRecognizableType = FileTypeValidator.IsTypeRecognizable(fileStream);
 #if DEBUG
