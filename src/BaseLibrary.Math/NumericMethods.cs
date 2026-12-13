@@ -1671,4 +1671,260 @@ public static class NumericMethods
     }
 
     #endregion
+
+    #region Cruzamento de nivel, superficie quadratica e contorno (E356, perfil do chi2)
+
+    /// <summary>
+    /// As abscissas em que a curva amostrada (<paramref name="xs"/>, <paramref name="ys"/>) cruza o nivel
+    /// <paramref name="level"/>, em ordem crescente. Em cada intervalo [xᵢ, xᵢ₊₁] cujos extremos ficam em lados opostos do
+    /// nivel, a raiz sai da parabola que passa por tres pontos vizinhos que contem o intervalo, (i−1, i, i+1) e
+    /// (i, i+1, i+2): com os dois trios, a media das duas raizes; com um so, a dele; sem trio (dois pontos) ou sem raiz
+    /// da parabola dentro do intervalo, a reta entre os extremos. Ponto exatamente no nivel entra uma vez. Ponto NaN
+    /// corta a curva: o intervalo que o toca nao da cruzamento.
+    /// <para>Convencao: <paramref name="xs"/> estritamente crescente, sem unidade imposta (a do chamador). Fonte: CONTA
+    /// MINHA (interpolacao de Lagrange de grau 2 por diferencas divididas; a media dos dois trios deixa a escolha
+    /// simetrica). Exata para dado que e parabola.</para>
+    /// </summary>
+    public static double[] LevelCrossings(double[] xs, double[] ys, double level)
+    {
+        ArgumentNullException.ThrowIfNull(xs);
+        ArgumentNullException.ThrowIfNull(ys);
+        if (xs.Length != ys.Length)
+            throw new ArgumentException("xs e ys devem ter o mesmo tamanho.");
+        var crossings = new List<double>();
+        int n = xs.Length;
+        for (int i = 0; i < n; i++)
+        {
+            double d0 = ys[i] - level;
+            if (double.IsNaN(d0))
+                continue;
+            if (d0 == 0.0)
+            {
+                crossings.Add(xs[i]);
+                continue;
+            }
+            if (i == n - 1)
+                break;
+            double d1 = ys[i + 1] - level;
+            if (double.IsNaN(d1) || d1 == 0.0 || (d0 > 0) == (d1 > 0))
+                continue;
+            crossings.Add(CrossingInInterval(xs, ys, level, i));
+        }
+        return crossings.ToArray();
+    }
+
+    private static double CrossingInInterval(double[] xs, double[] ys, double level, int i)
+    {
+        double sum = 0;
+        int count = 0;
+        if (i - 1 >= 0 && ParabolaRoot(xs, ys, level, i - 1, i) is double left)
+        {
+            sum += left;
+            count++;
+        }
+        if (i + 2 < xs.Length && ParabolaRoot(xs, ys, level, i, i) is double right)
+        {
+            sum += right;
+            count++;
+        }
+        if (count > 0)
+            return sum / count;
+        double t = (level - ys[i]) / (ys[i + 1] - ys[i]);
+        return xs[i] + t * (xs[i + 1] - xs[i]);
+    }
+
+    /// <summary>A raiz de p(x) = level dentro de [xs[interval], xs[interval+1]], com p a parabola por
+    /// (first, first+1, first+2); null sem raiz real ali ou com ponto NaN no trio.</summary>
+    private static double? ParabolaRoot(double[] xs, double[] ys, double level, int first, int interval)
+    {
+        double x0 = xs[first], x1 = xs[first + 1], x2 = xs[first + 2];
+        double y0 = ys[first], y1 = ys[first + 1], y2 = ys[first + 2];
+        if (double.IsNaN(y0) || double.IsNaN(y1) || double.IsNaN(y2))
+            return null;
+        // Newton: p(x) = y0 + f01 (x − x0) + f012 (x − x0)(x − x1), escrito em t = x − x0.
+        double f01 = (y1 - y0) / (x1 - x0);
+        double f12 = (y2 - y1) / (x2 - x1);
+        double f012 = (f12 - f01) / (x2 - x0);
+        double a = f012;
+        double b = f01 - f012 * (x1 - x0);
+        double c = y0 - level;
+        double lo = xs[interval] - x0, hi = xs[interval + 1] - x0;
+        double tolerance = 1e-12 * (hi - lo);
+        if (Abs(a) * (x2 - x0) <= 1e-12 * Abs(b))
+            return InsideOrNull(-c / b, lo, hi, tolerance, x0);
+        double disc = b * b - 4 * a * c;
+        if (disc < 0)
+            return null;
+        double sq = Sqrt(disc);
+        // Forma estavel (Numerical Recipes, eq. 5.6.4): evita a subtracao de numeros proximos.
+        double q = -0.5 * (b + (b >= 0 ? sq : -sq));
+        if (q == 0)
+            return InsideOrNull(0, lo, hi, tolerance, x0);
+        return InsideOrNull(q / a, lo, hi, tolerance, x0) ?? InsideOrNull(c / q, lo, hi, tolerance, x0);
+    }
+
+    private static double? InsideOrNull(double t, double lo, double hi, double tolerance, double x0)
+    {
+        if (double.IsNaN(t) || t < lo - tolerance || t > hi + tolerance)
+            return null;
+        return x0 + System.Math.Clamp(t, lo, hi);
+    }
+
+    /// <summary>
+    /// Superficie quadratica z = C + Gx·x + Gy·y + ½(Hxx·x² + 2·Hxy·x·y + Hyy·y²) ajustada por minimos quadrados
+    /// (<see cref="FitQuadraticSurface"/>). H e a hessiana; <see cref="Vertex"/> o ponto estacionario −H⁻¹G.
+    /// </summary>
+    public readonly record struct QuadraticSurface(double C, double Gx, double Gy, double Hxx, double Hxy, double Hyy)
+    {
+        /// <summary>O ponto estacionario (x, y) = −H⁻¹G; NaN quando H e singular.</summary>
+        public (double X, double Y) Vertex
+        {
+            get
+            {
+                double det = Hxx * Hyy - Hxy * Hxy;
+                if (det == 0 || double.IsNaN(det))
+                    return (double.NaN, double.NaN);
+                return ((-Hyy * Gx + Hxy * Gy) / det, (Hxy * Gx - Hxx * Gy) / det);
+            }
+        }
+
+        /// <summary>O valor da superficie em (x, y).</summary>
+        public double Evaluate(double x, double y) => C + Gx * x + Gy * y + 0.5 * (Hxx * x * x + 2 * Hxy * x * y + Hyy * y * y);
+    }
+
+    /// <summary>
+    /// Ajuste por minimos quadrados (pesos iguais) da superficie quadratica em duas variaveis aos pontos
+    /// (<paramref name="x"/>ᵢ, <paramref name="y"/>ᵢ, <paramref name="z"/>ᵢ): seis incognitas, equacoes normais
+    /// resolvidas por <see cref="SolveDenseLinearSystem"/>. As coordenadas sao centradas e escaladas pela media e pelo
+    /// desvio padrao antes do ajuste (condicionamento) e o resultado volta as coordenadas originais.
+    /// <para>Convencao: as unidades de x, y e z sao as do chamador; H em z/(x·y). Fonte: CONTA MINHA (minimos quadrados
+    /// lineares na base 1, x, y, x²/2, xy, y²/2). Exata para dado que e quadratica. Exige ao menos seis pontos que nao
+    /// estejam sobre uma conica degenerada.</para>
+    /// </summary>
+    public static QuadraticSurface FitQuadraticSurface(double[] x, double[] y, double[] z)
+    {
+        ArgumentNullException.ThrowIfNull(x);
+        ArgumentNullException.ThrowIfNull(y);
+        ArgumentNullException.ThrowIfNull(z);
+        int n = x.Length;
+        if (y.Length != n || z.Length != n)
+            throw new ArgumentException("x, y e z devem ter o mesmo tamanho.");
+        if (n < 6)
+            throw new ArgumentException("A superficie quadratica pede ao menos seis pontos.", nameof(x));
+        (double mx, double sx) = MeanAndSpread(x);
+        (double my, double sy) = MeanAndSpread(y);
+        var normal = new double[6, 6];
+        var rhs = new double[6];
+        var basis = new double[6];
+        for (int k = 0; k < n; k++)
+        {
+            double u = (x[k] - mx) / sx, v = (y[k] - my) / sy;
+            basis[0] = 1; basis[1] = u; basis[2] = v; basis[3] = 0.5 * u * u; basis[4] = u * v; basis[5] = 0.5 * v * v;
+            for (int r = 0; r < 6; r++)
+            {
+                rhs[r] += basis[r] * z[k];
+                for (int s = 0; s < 6; s++)
+                    normal[r, s] += basis[r] * basis[s];
+            }
+        }
+        double[] p = SolveDenseLinearSystem(normal, rhs);
+        // Volta as coordenadas originais: H = S⁻¹H'S⁻¹, G = S⁻¹G' − H·m, C = C' − G'·S⁻¹m + ½ mᵀHm.
+        double hxx = p[3] / (sx * sx), hxy = p[4] / (sx * sy), hyy = p[5] / (sy * sy);
+        double gx = p[1] / sx - (hxx * mx + hxy * my);
+        double gy = p[2] / sy - (hxy * mx + hyy * my);
+        double c = p[0] - (p[1] * mx / sx + p[2] * my / sy) + 0.5 * (hxx * mx * mx + 2 * hxy * mx * my + hyy * my * my);
+        return new QuadraticSurface(c, gx, gy, hxx, hxy, hyy);
+    }
+
+    private static (double Mean, double Spread) MeanAndSpread(double[] values)
+    {
+        double mean = 0;
+        foreach (double value in values)
+            mean += value;
+        mean /= values.Length;
+        double sum = 0;
+        foreach (double value in values)
+            sum += (value - mean) * (value - mean);
+        double spread = Sqrt(sum / values.Length);
+        return (mean, spread > 0 ? spread : 1.0);
+    }
+
+    /// <summary>Um segmento de contorno, de (X1, Y1) a (X2, Y2).</summary>
+    public readonly record struct ContourSegment(double X1, double Y1, double X2, double Y2);
+
+    /// <summary>
+    /// Os segmentos da curva de nivel z = <paramref name="level"/> de uma grade retangular, por marching squares:
+    /// <paramref name="z"/>[i, j] e o valor em (<paramref name="xs"/>[i], <paramref name="ys"/>[j]). Em cada cela, o
+    /// cruzamento de cada aresta sai da interpolacao linear entre os dois cantos; a sela (cantos opostos do mesmo lado)
+    /// se decide pela media dos quatro cantos. Cela com canto NaN nao da segmento.
+    /// <para>Convencao: <paramref name="xs"/> e <paramref name="ys"/> crescentes, unidades do chamador. Fonte: Lorensen e
+    /// Cline, Computer Graphics 21 (1987) 163 (a versao 2D do marching cubes); a sela decidida pela media do centro e
+    /// CONTA MINHA. Exata para z linear dentro da cela.</para>
+    /// </summary>
+    public static ContourSegment[] Contours(double[] xs, double[] ys, double[,] z, double level)
+    {
+        ArgumentNullException.ThrowIfNull(xs);
+        ArgumentNullException.ThrowIfNull(ys);
+        ArgumentNullException.ThrowIfNull(z);
+        if (z.GetLength(0) != xs.Length || z.GetLength(1) != ys.Length)
+            throw new ArgumentException("z deve ter dimensoes [xs.Length, ys.Length].");
+        var segments = new List<ContourSegment>();
+        for (int i = 0; i + 1 < xs.Length; i++)
+        {
+            for (int j = 0; j + 1 < ys.Length; j++)
+                AddCellContour(xs, ys, z, level, i, j, segments);
+        }
+        return segments.ToArray();
+    }
+
+    private static void AddCellContour(double[] xs, double[] ys, double[,] z, double level, int i, int j,
+        List<ContourSegment> segments)
+    {
+        // Cantos em ordem anti-horaria: 0 (i, j), 1 (i+1, j), 2 (i+1, j+1), 3 (i, j+1).
+        double z0 = z[i, j], z1 = z[i + 1, j], z2 = z[i + 1, j + 1], z3 = z[i, j + 1];
+        if (double.IsNaN(z0) || double.IsNaN(z1) || double.IsNaN(z2) || double.IsNaN(z3))
+            return;
+        int index = (z0 >= level ? 1 : 0) | (z1 >= level ? 2 : 0) | (z2 >= level ? 4 : 0) | (z3 >= level ? 8 : 0);
+        if (index == 0 || index == 15)
+            return;
+        // Arestas: 0 (canto 0 a 1, embaixo), 1 (1 a 2, direita), 2 (3 a 2, em cima), 3 (0 a 3, esquerda).
+        (double X, double Y) Edge(int edge) => edge switch
+        {
+            0 => (Cut(xs[i], xs[i + 1], z0, z1, level), ys[j]),
+            1 => (xs[i + 1], Cut(ys[j], ys[j + 1], z1, z2, level)),
+            2 => (Cut(xs[i], xs[i + 1], z3, z2, level), ys[j + 1]),
+            _ => (xs[i], Cut(ys[j], ys[j + 1], z0, z3, level)),
+        };
+        void Add(int a, int b)
+        {
+            var p = Edge(a);
+            var q = Edge(b);
+            segments.Add(new ContourSegment(p.X, p.Y, q.X, q.Y));
+        }
+        bool centerAbove = 0.25 * (z0 + z1 + z2 + z3) >= level;
+        switch (index)
+        {
+            case 1: case 14: Add(3, 0); break;
+            case 2: case 13: Add(0, 1); break;
+            case 3: case 12: Add(3, 1); break;
+            case 4: case 11: Add(1, 2); break;
+            case 6: case 9: Add(0, 2); break;
+            case 7: case 8: Add(3, 2); break;
+            case 5:
+                // Cantos 0 e 2 acima: com o centro acima eles se ligam pelo meio, e os cantos 1 e 3 ficam isolados.
+                if (centerAbove) { Add(0, 1); Add(3, 2); } else { Add(3, 0); Add(1, 2); }
+                break;
+            case 10:
+                if (centerAbove) { Add(3, 0); Add(1, 2); } else { Add(0, 1); Add(3, 2); }
+                break;
+        }
+    }
+
+    private static double Cut(double a, double b, double za, double zb, double level)
+    {
+        double t = (level - za) / (zb - za);
+        return a + t * (b - a);
+    }
+
+    #endregion
 }
