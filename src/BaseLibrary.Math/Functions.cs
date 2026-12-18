@@ -11,17 +11,13 @@ public static class Functions
         (double mu, double sigma) = LogDistributionMuSigma(mean, sd);
         return LogDistribution(mu, sigma, x);
     }
+    /// <summary>Densidade log-normal em <paramref name="x"/>, de area 1: <c>e^(-(ln x - mu)²/(2·sigma²)) / (√(2π)·sigma·x)</c>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double LogDistribution(double mu, double sigma, double x)
     {
-#if DEBUG
-        double trash = 1 / Pow(2 * PI, 2); //0.025330295910584444
-        double trash2 = Pow(2 * PI, 2); //39.478417604357432
-#endif
-
-        return Exp(-Pow(Log(x) - mu, 2) / (2 * Pow(sigma, 2))) / (39.478417604357432 * sigma * x);
-        //double logTemp = Log(x) - mu;
-        //return Exp(-(logTemp * logTemp) / (2 * sigma * sigma)) / (39.478417604357432 * sigma * x);
+        // √(2π). Ate 18/12/2026 a constante era (2π)² = 39.478, e a area saia 0.0635 em vez de 1 (A291 do Valinor).
+        const double sqrt2Pi = 2.5066282746310002;
+        return Exp(-Pow(Log(x) - mu, 2) / (2 * Pow(sigma, 2))) / (sqrt2Pi * sigma * x);
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double LogDistributionMean(double mu, double sigma) => Exp(mu + 0.5 * sigma * sigma);

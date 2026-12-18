@@ -4,7 +4,7 @@ using FluentAssertions;
 namespace BaseLibrary.Tests;
 
 /// <summary>
-/// A distribuição F, usada pelo teste de Hamilton (razão de R) do Sindarin.Analysis para o valor crítico.
+/// A distribuição F, usada pelo teste de Hamilton (razão de R) do Sindarin.Analysis para o valor crítico, e a log-normal.
 /// </summary>
 public class DistributionsTests
 {
@@ -47,4 +47,21 @@ public class DistributionsTests
     public void FInverseCumulative_ComArgumentoInvalido_DeveRecusar(double d1, double d2, double p)
         => FluentActions.Invoking(() => Distributions.FInverseCumulative(d1, d2, p))
             .Should().Throw<ArgumentOutOfRangeException>();
+
+    [Theory]
+    [InlineData(0.0, 1.0)]
+    [InlineData(4.0, 0.25)]
+    [InlineData(-2.0, 0.6)]
+    public void LogDistribution_TemAreaUm(double mu, double sigma)
+    {
+        // Oráculo: a densidade integra 1. Em u = ln x, f(x)·dx = f(e^u)·e^u·du, e o trapézio em ±10 sigmas converge além de 1e-12.
+        const int n = 4000;
+        double h = 20 * sigma / n, area = 0;
+        for (int i = 0; i <= n; i++)
+        {
+            double x = System.Math.Exp(mu - 10 * sigma + i * h);
+            area += Functions.LogDistribution(mu, sigma, x) * x * h;
+        }
+        area.Should().BeApproximately(1.0, 1e-12);
+    }
 }
