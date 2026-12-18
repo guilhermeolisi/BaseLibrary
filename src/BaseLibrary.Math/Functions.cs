@@ -15,7 +15,10 @@ public static class Functions
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double LogDistribution(double mu, double sigma, double x)
     {
-        // √(2π). Ate 18/12/2026 a constante era (2π)² = 39.478, e a area saia 0.0635 em vez de 1 (A291 do Valinor).
+        // CORRECAO DE 18/12/2026 (A291 do Valinor), decisao do usuario.
+        // COMO ERA: dividia por 39.478417604357432 = (2π)². O ERRO: a densidade log-normal divide por √(2π) = 2.507; a area saia 0.0635 em
+        // vez de 1, e todo valor 15.75 vezes menor. COMO SE DESCOBRIU: na revisao do manual (capitulo 7), ao escrever a equacao do verbete
+        // LogDistribution a partir do codigo: o comentario que havia aqui mostrava Pow(2 * PI, 2), e o perfil SizeDistribution usava a certa.
         const double sqrt2Pi = 2.5066282746310002;
         return Exp(-Pow(Log(x) - mu, 2) / (2 * Pow(sigma, 2))) / (sqrt2Pi * sigma * x);
     }

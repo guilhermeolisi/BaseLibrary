@@ -112,6 +112,20 @@ public static class SpecialFunctions
         return x > 0.0 ? GammaUpperRegularized(0.5, t) : 2.0 - GammaUpperRegularized(0.5, t);
     }
 
+    /// <summary>
+    /// Função de erro complementar ESCALADA erfcx(x) = e^(x²)·erfc(x), sem estouro para x grande. Para x ≥ 2, a fração
+    /// contínua √π·erfcx(x) = 1/(x + (1/2)/(x + 1/(x + (3/2)/(x + …)))); abaixo, o produto direto.
+    /// </summary>
+    public static double Erfcx(double x)
+    {
+        if (x < 2.0) return Exp(x * x) * Erfc(x);
+        if (double.IsPositiveInfinity(x)) return 0.0;
+        double f = x;
+        for (int n = 100; n >= 1; n--)
+            f = x + n / 2.0 / f;
+        return 1.0 / (Sqrt(PI) * f);
+    }
+
     /// <summary>ln B(a,b) = ln Γ(a) + ln Γ(b) − ln Γ(a+b), para a, b &gt; 0.</summary>
     public static double BetaLn(double a, double b)
     {

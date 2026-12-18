@@ -196,5 +196,18 @@ public class SpecialFunctionsTests
         // B(3,4) = 2!·3!/6! = 12/720 = 1/60.
         => SpecialFunctions.BetaLn(3.0, 4.0).Should().BeApproximately(System.Math.Log(1.0 / 60.0), 1e-12);
 
+    [Theory]
+    // Referência: 60 algarismos, série de Taylor até x = 5 e fração contínua de 4000 termos acima.
+    [InlineData(0.0, 1.0)]
+    [InlineData(0.5, 0.6156903441929259)]
+    [InlineData(1.0, 0.427583576155807)]
+    [InlineData(1.9, 0.26650937366167265)]
+    [InlineData(2.0, 0.25539567631050575)]
+    [InlineData(5.0, 0.11070463773306863)]
+    [InlineData(10.0, 0.056140992743822588)]
+    [InlineData(50.0, 0.011281536265323773)]
+    public void Erfcx_ShouldMatchReference(double x, double expected)
+        => SpecialFunctions.Erfcx(x).Should().BeApproximately(expected, 1e-13 * expected);
+
     private static double Abs(double v) => System.Math.Abs(v);
 }
