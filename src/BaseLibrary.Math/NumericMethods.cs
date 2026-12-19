@@ -143,6 +143,31 @@ public static class NumericMethods
             result[i] = ints[i];
         return result;
     }
+    /// <summary>Nos e pesos de Gauss-Legendre levados a [0, 1], por Newton sobre o polinomio de Legendre.</summary>
+    public static (double[] Nodes, double[] Weights) GaussLegendreOnUnitInterval(int count)
+    {
+        double[] nodes = new double[count];
+        double[] weights = new double[count];
+        for (int i = 0; i < count; i++)
+        {
+            double x = Cos(PI * (i + 0.75) / (count + 0.5));
+            double derivative = 1;
+            for (int iteration = 0; iteration < 100; iteration++)
+            {
+                double previous = 1, current = x;
+                for (int k = 2; k <= count; k++)
+                    (previous, current) = (current, ((2 * k - 1) * x * current - (k - 1) * previous) / k);
+                derivative = count * (x * current - previous) / (x * x - 1);
+                double step = current / derivative;
+                x -= step;
+                if (Abs(step) < 1e-15)
+                    break;
+            }
+            nodes[i] = (x + 1) / 2;
+            weights[i] = 1 / ((1 - x * x) * derivative * derivative);
+        }
+        return (nodes, weights);
+    }
     /// <summary>
     /// Calculates the Legendre polynomial of degree n at x.
     /// </summary>
