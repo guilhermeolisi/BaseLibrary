@@ -35,6 +35,64 @@ public static class NumericMethods
     public static bool ToInitialize;
     private static readonly double DoubleZero = 1E-12;
 
+    /// <summary>
+    /// Raízes de x³+a x²+b x+c com coeficientes complexos, contando multiplicidade.
+    /// Ordem livre. A precisão em raízes quase múltiplas é limitada pelo erro dos coeficientes.
+    /// </summary>
+    public static Complex[] ComplexCubicRoots(Complex a, Complex b, Complex c)
+    {
+        if (!Complex.IsFinite(a) || !Complex.IsFinite(b) || !Complex.IsFinite(c))
+            throw new ArgumentException("Cubic coefficients must be finite.");
+
+        // Escalar x antes das potências. As divisões sucessivas evitam formar escala³.
+        double scale = Max(a.Magnitude, Max(Sqrt(b.Magnitude), Cbrt(c.Magnitude)));
+        if (scale == 0)
+            return [Complex.Zero, Complex.Zero, Complex.Zero];
+        if (!double.IsFinite(scale))
+            throw new ArithmeticException("The scale of the cubic is outside the representable range.");
+
+        var shift = a / scale / 3;
+        b = b / scale / scale;
+        c = c / scale / scale / scale;
+        // y = x/escala + shift, y³ + p y + q = 0. O erro retroativo é medido
+        // nas parcelas da translação, inclusive quando a ou b se anulam.
+        var square = shift * shift;
+        var p = b - 3 * square;
+        var q = c + shift * (2 * square - b);
+        const double roundoff = 32 * 2.220446049250313e-16;
+        if (p.Magnitude <= roundoff * (b.Magnitude + 3 * square.Magnitude) &&
+            q.Magnitude <= roundoff * (c.Magnitude + shift.Magnitude * (2 * square.Magnitude + b.Magnitude)))
+        {
+            Complex triple = -shift * scale;
+            return [triple, triple, triple];
+        }
+
+        var half = -q / 2;
+        var third = p / 3;
+        var discriminant = half * half + third * third * third;
+        if (discriminant.Magnitude <= roundoff * ((half * half).Magnitude + Pow(third.Magnitude, 3)))
+        {
+            // Para y³−3d²y+2d³ a raiz dupla é d e a simples é −2d.
+            var repeated = half / third;
+            return [(repeated - shift) * scale, (repeated - shift) * scale, (-2 * repeated - shift) * scale];
+        }
+
+        // Cardano. O maior radicando evita cancelamento. A relação uv=−p/3
+        // impõe ramos compatíveis, mesmo se o radicando cruzar o semieixo real negativo.
+        var delta = Complex.Sqrt(discriminant);
+        var radicand = (half + delta).Magnitude >= (half - delta).Magnitude ? half + delta : half - delta;
+        var u = Complex.FromPolarCoordinates(Cbrt(radicand.Magnitude), radicand.Phase / 3);
+        var v = -third / u;
+        var omega = new Complex(-.5, Sqrt(3) / 2);
+        var conjugate = Complex.Conjugate(omega);
+        return
+        [
+            (u + v - shift) * scale,
+            (omega * u + conjugate * v - shift) * scale,
+            (conjugate * u + omega * v - shift) * scale
+        ];
+    }
+
     // Randon/RandonGaussian (e a instancia unica de Random) movidos para BaseLibrary.Math.RandomMethods
     // na Onda 2.5 (auto-contencao do Sindarin.Math.Nodes). Consumidores: nos Randon/RandonGauss e DataXYE.
     /// <summary>
