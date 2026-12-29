@@ -1952,4 +1952,239 @@ public static class NumericMethods
     }
 
     #endregion
+
+    #region Raizes de polinomio de coeficientes reais (E220, espectro da cadeia de falhas de empilhamento)
+
+    private const int PolynomialMaxIterations = 200;
+
+    /// <summary>
+    /// Todas as raizes de um polinomio de coeficientes REAIS, dados do grau maior para o termo constante. Iteracao
+    /// simultanea de Weierstrass (Durand-Kerner) seguida de Newton nos fatores quadraticos reais (Bairstow). O fator
+    /// x² - p·x + q de um par quase igual e bem condicionado, e cada raiz dele nao e: por isso o acerto final e no
+    /// fator, e o polinomio refeito com as raizes devolvidas repete o dado a poucos epsilons, com raiz dupla ou nao.
+    /// </summary>
+    /// <param name="coefficients">Coeficientes do grau n ao grau 0; o primeiro nao pode ser zero.</param>
+    /// <returns>
+    /// As n raizes, com a multiplicidade, em ordem crescente da parte real e, no empate, com a parte imaginaria positiva
+    /// primeiro. Raiz real sai com parte imaginaria zero, e raiz complexa sai com o conjugado exato dela. O zero que
+    /// vem de coeficientes finais nulos sai exato.
+    /// </returns>
+    /// <exception cref="ArgumentException">Grau menor que 1, coeficiente lider zero ou coeficiente nao finito.</exception>
+    public static Complex[] PolynomialRoots(ReadOnlySpan<double> coefficients)
+    {
+        if (coefficients.Length < 2)
+            throw new ArgumentException("The polynomial must have degree 1 or higher.", nameof(coefficients));
+        foreach (double coefficient in coefficients)
+        {
+            if (!double.IsFinite(coefficient))
+                throw new ArgumentException("The coefficients must be finite.", nameof(coefficients));
+        }
+        if (coefficients[0] == 0)
+            throw new ArgumentException("The leading coefficient must not be zero.", nameof(coefficients));
+
+        int degree = coefficients.Length - 1;
+        while (degree > 0 && coefficients[degree] == 0)
+            degree--;
+        // As raizes nulas ficam nas posicoes que sobram (default de Complex e zero).
+        var roots = new Complex[coefficients.Length - 1];
+        if (degree > 0)
+        {
+            var monic = new double[degree + 1];
+            for (int i = 0; i <= degree; i++)
+                monic[i] = coefficients[i] / coefficients[0];
+            RootsFromFactors(monic, WeierstrassIteration(monic), roots);
+        }
+        Array.Sort(roots, static (a, b) =>
+        {
+            int byReal = a.Real.CompareTo(b.Real);
+            return byReal != 0 ? byReal : b.Imaginary.CompareTo(a.Imaginary);
+        });
+        return roots;
+    }
+
+    // Partida num circulo de raio da ordem da maior raiz, girado para nao ter simetria com o eixo real.
+    private static Complex[] WeierstrassIteration(double[] monic)
+    {
+        int n = monic.Length - 1;
+        double radius = 0;
+        for (int k = 1; k <= n; k++)
+            radius = Max(radius, Pow(Abs(monic[k]), 1.0 / k));
+        var z = new Complex[n];
+        for (int k = 0; k < n; k++)
+            z[k] = Complex.FromPolarCoordinates(radius, 2 * PI * k / n + 0.4);
+
+        for (int iteration = 0; iteration < PolynomialMaxIterations; iteration++)
+        {
+            double largest = 0;
+            for (int i = 0; i < n; i++)
+            {
+                Complex denominator = Complex.One;
+                for (int j = 0; j < n; j++)
+                {
+                    if (j != i)
+                        denominator *= z[i] - z[j];
+                }
+                if (denominator == Complex.Zero)
+                {
+                    // Duas aproximacoes no mesmo ponto: separa e segue.
+                    z[i] += radius * 1e-8 * (1 + i) * new Complex(1, 1);
+                    largest = 1;
+                    continue;
+                }
+                Complex value = Complex.One;
+                for (int k = 1; k <= n; k++)
+                    value = value * z[i] + monic[k];
+                Complex step = value / denominator;
+                z[i] -= step;
+                double magnitude = Complex.Abs(z[i]);
+                if (magnitude > 0)
+                    largest = Max(largest, Complex.Abs(step) / magnitude);
+            }
+            if (largest <= 4e-15)
+                break;
+        }
+        return z;
+    }
+
+    // Junta as aproximacoes em fatores quadraticos reais (conjugadas, ou as duas reais mais proximas), acerta cada fator
+    // e tira dele as duas raizes. Grau impar deixa uma raiz real sozinha.
+    private static void RootsFromFactors(double[] monic, Complex[] z, Complex[] roots)
+    {
+        int n = z.Length;
+        int count = 0;
+        var used = new bool[n];
+        var reals = new List<double>(n);
+        var order = new int[n];
+        for (int i = 0; i < n; i++)
+            order[i] = i;
+        Array.Sort(order, (a, b) =>
+        {
+            int byHeight = Abs(z[b].Imaginary).CompareTo(Abs(z[a].Imaginary));
+            return byHeight != 0 ? byHeight : a.CompareTo(b);
+        });
+        foreach (int i in order)
+        {
+            if (used[i])
+                continue;
+            used[i] = true;
+            // E par se ha outra raiz mais perto do conjugado do que a propria raiz esta dele; senao e real.
+            int partner = -1;
+            double nearest = 2 * Abs(z[i].Imaginary);
+            for (int j = 0; j < n; j++)
+            {
+                if (used[j])
+                    continue;
+                double distance = Complex.Abs(z[j] - Complex.Conjugate(z[i]));
+                if (distance < nearest)
+                {
+                    nearest = distance;
+                    partner = j;
+                }
+            }
+            if (partner < 0)
+            {
+                reals.Add(z[i].Real);
+                continue;
+            }
+            used[partner] = true;
+            Complex mean = 0.5 * (z[i] + Complex.Conjugate(z[partner]));
+            AddFactorRoots(monic, 2 * mean.Real, mean.Real * mean.Real + mean.Imaginary * mean.Imaginary, roots, ref count);
+        }
+        reals.Sort();
+        while (reals.Count > 1)
+        {
+            int k = 0;
+            for (int i = 1; i < reals.Count - 1; i++)
+            {
+                if (reals[i + 1] - reals[i] < reals[k + 1] - reals[k])
+                    k = i;
+            }
+            double first = reals[k];
+            double second = reals[k + 1];
+            reals.RemoveRange(k, 2);
+            AddFactorRoots(monic, first + second, first * second, roots, ref count);
+        }
+        if (reals.Count == 1)
+            roots[count] = PolishRealRoot(monic, reals[0]);
+    }
+
+    private static void AddFactorRoots(double[] monic, double p, double q, Complex[] roots, ref int count)
+    {
+        (p, q) = PolishQuadraticFactor(monic, p, q);
+        double discriminant = p * p - 4 * q;
+        if (discriminant >= 0)
+        {
+            double larger = 0.5 * (p + CopySign(Sqrt(discriminant), p));
+            roots[count++] = larger;
+            roots[count++] = larger != 0 ? q / larger : 0;
+            return;
+        }
+        double height = 0.5 * Sqrt(-discriminant);
+        roots[count++] = new Complex(0.5 * p, height);
+        roots[count++] = new Complex(0.5 * p, -height);
+    }
+
+    // Newton em (p, q) para anular o resto da divisao por x² - p·x + q (Bairstow). So aceita o passo que diminui o resto.
+    private static (double P, double Q) PolishQuadraticFactor(double[] monic, double p, double q)
+    {
+        int n = monic.Length - 1;
+        if (n == 2)
+            return (-monic[1], monic[2]);
+        var b = new double[n + 1];
+        var d = new double[n + 1];
+        DivideByQuadratic(monic, p, q, b);
+        double error = Abs(b[n - 1]) + Abs(b[n]);
+        for (int iteration = 0; iteration < 4; iteration++)
+        {
+            // Derivadas do resto: a segunda divisao, do quociente, da db[n-1] = d[n-2]·dp - d[n-3]·dq e
+            // db[n] = d[n-1]·dp - d[n-2]·dq.
+            DivideByQuadratic(b, p, q, d);
+            double determinant = d[n - 1] * d[n - 3] - d[n - 2] * d[n - 2];
+            if (determinant == 0)
+                break;
+            double newP = p + (b[n - 1] * d[n - 2] - b[n] * d[n - 3]) / determinant;
+            double newQ = q + (b[n - 1] * d[n - 1] - b[n] * d[n - 2]) / determinant;
+            DivideByQuadratic(monic, newP, newQ, b);
+            double newError = Abs(b[n - 1]) + Abs(b[n]);
+            if (!(newError < error))
+                break;
+            (p, q, error) = (newP, newQ, newError);
+        }
+        return (p, q);
+    }
+
+    // Divisao sintetica por x² - p·x + q: os dois ultimos termos de b sao o resto.
+    private static void DivideByQuadratic(double[] dividend, double p, double q, double[] b)
+    {
+        for (int i = 0; i < b.Length; i++)
+            b[i] = dividend[i] + (i > 0 ? p * b[i - 1] : 0) - (i > 1 ? q * b[i - 2] : 0);
+    }
+
+    private static double PolishRealRoot(double[] monic, double x)
+    {
+        (double value, double slope) = Evaluate(x);
+        for (int iteration = 0; iteration < 4 && slope != 0; iteration++)
+        {
+            double next = x - value / slope;
+            (double nextValue, double nextSlope) = Evaluate(next);
+            if (!(Abs(nextValue) < Abs(value)))
+                break;
+            (x, value, slope) = (next, nextValue, nextSlope);
+        }
+        return x;
+
+        (double Value, double Slope) Evaluate(double at)
+        {
+            double result = monic[0];
+            double derivative = 0;
+            for (int k = 1; k < monic.Length; k++)
+            {
+                derivative = derivative * at + result;
+                result = result * at + monic[k];
+            }
+            return (result, derivative);
+        }
+    }
+
+    #endregion
 }
